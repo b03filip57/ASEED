@@ -11,6 +11,7 @@ Do realizacji tego celu wykorzystano następujące technologie:
 - **Apache Spark Structured Streaming** — przetwarzanie strumieniowe i filtracja słów,
 - **FastAPI + WebSocket** — obsługa połączeń użytkowników,
 - **Docker Compose** — uruchomienie wszystkich komponentów.
+- **Tailscale** — VPN do łączenia się z urządzeniami w innych sieciach.
 
 ---
 
@@ -48,7 +49,7 @@ profanity-filter:
 
 Fragment przedstawia konfigurację usługi filtra. Spark pobiera wiadomości z tematu
 `chat-messages`, filtruje je, a następnie zapisuje wynik w `chat-messages-clean`.
-Plik `banned_words.txt` zawiera listę słów zakazanych.
+Plik `banned_words.txt` zawiera listę słów zakazanych. Ładowane są one podczas uruchomienia profanity_stream.py, a wiadomości filtrowane są w funkcji clean_and_flag, która flaguje oraz cenzuruje ofensywne.
 
 ---
 
@@ -87,6 +88,7 @@ Podczas działania programu Spark odczytuje zawartość tego pliku i wykorzystuj
 ### gateway/app.py
 Plik `app.py` zawiera kod serwera FastAPI, który obsługuje komunikację użytkowników przez WebSocket.  
 Odpowiada on za wysyłanie wiadomości do Kafki oraz odbieranie przefiltrowanych wiadomości i rozsyłanie ich wszystkim klientom.
+GUI otwiera połączenie WebSocket z serwerem za pomocą biblioteki websocket. Wiadomości są przesyłane w formacie JSON zawierającym treść oraz nick. Są one również walidowane, a w przypadku niepoprawnego formatu wysyłana jest cała treść a nick dopisywany do niej to "anon".
 
 **Obsługa wiadomości od użytkowników:**
 ```python
@@ -152,6 +154,8 @@ Cały proces wygląda następująco:
 2. Gateway przesyła ją do Kafki (temat `chat-messages`),
 3. Spark odbiera wiadomość, filtruje i zapisuje efekt do `chat-messages-clean`,
 4. Gateway nasłuchuje tego tematu i rozsyła wiadomości do wszystkich użytkowników.
+
+Przy zerwaniu połączenia klient otrzyma odpowiednie zdarzenie, po którym następuje próba ponownego połączenia (po 2 sekundach).
 
 ---
 
