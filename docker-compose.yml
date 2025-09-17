@@ -1,0 +1,77 @@
+services:
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.5.3
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    ports:
+      - "2181:2181"
+
+  kafka:
+    image: confluentinc/cp-kafka:7.5.3
+    depends_on:
+      - zookeeper
+    ports:
+      - "29092:29092"
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,PLAINTEXT_HOST://0.0.0.0:29092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,PLAINTEXT_HOST://localhost:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+    healthcheck:
+      test: ["CMD", "bash", "-lc", "kafka-topics --bootstrap-server localhost:9092 --list >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  profanity-filter:
+    build:
+      context: .
+      target: filter
+    depends_on:
+      kafka:
+        condition: service_healthy
+    user: "0"
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      INPUT_TOPIC: chat-messages
+      OUTPUT_TOPIC: chat-messages-clean
+      CHECKPOINT_DIR: /chkpt
+      BANNED_WORDS_FILE: /app/banned_words.txt
+    volumes:
+      - chkpt:/chkpt
+      - ./banned_words.txt:/app/banned_words.txt:ro
+    restart: unless-stopped
+
+  gateway:
+    build:
+      context: .
+      target: gateway
+    depends_on:
+      kafka:
+        condition: service_healthy
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      INPUT_TOPIC: chat-messages
+      OUTPUT_TOPIC: chat-messages-clean
+      GROUP_ID: ws-gateway
+    ports:
+      - "8000:8000"
+    restart: unless-stopped
+
+  producer:
+    image: edenhill/kafkacat:1.6.0
+    depends_on:
+      - kafka
+    entrypoint: ["sh", "-c", "sleep 5; echo 'hello damn world' | kafkacat -b kafka:9092 -t chat-messages -P; tail -f /dev/null"]
+
+volumes:
+  chkpt:
